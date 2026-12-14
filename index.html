@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>협성카지노</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;800;900&family=Noto+Sans+KR:wght@400;600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Firebase Compat SDK v10 (별도 설치 없이 브라우저에서 바로 실행) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans KR', sans-serif;
+      background-color: #070b12;
+      color: #f8fafc;
+      user-select: none;
+      overflow-x: hidden;
+    }
+
+    /* 카지노 테이블 원목 테두리 및 녹색 펠트 */
+    .casino-table-rim {
+      background: linear-gradient(145deg, #3f2414 0%, #1d1007 50%, #2c180c 100%);
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.85), inset 0 2px 6px rgba(255, 255, 255, 0.16);
+    }
+    .casino-table-felt {
+      background: radial-gradient(ellipse at center, #14533c 0%, #0b3324 68%, #051d14 100%);
+      box-shadow: inset 0 0 38px rgba(0, 0, 0, 0.8);
+      border: 2px solid rgba(251, 191, 36, 0.4);
+    }
+
+    .gold-btn {
+      background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+    }
+
+    /* 현재 차례 플레이어 반짝임 효과 */
+    @keyframes turnPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 2px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.75);
+        transform: translate(-50%, -50%) scale(1.04);
+      }
+      50% {
+        box-shadow: 0 0 0 3px #fef08a, 0 0 28px rgba(251, 191, 36, 1);
+        transform: translate(-50%, -50%) scale(1.09);
+      }
+    }
+    .active-turn-seat {
+      animation: turnPulse 1.25s infinite ease-in-out;
+      border-color: #fbbf24 !important;
+      background: linear-gradient(180deg, rgba(50, 38, 12, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%) !important;
+      z-index: 25 !important;
+    }
+
+    @keyframes textGlow {
+      0%, 100% { text-shadow: 0 0 6px rgba(251, 191, 36, 0.6); color: #fde68a; }
+      50% { text-shadow: 0 0 14px rgba(251, 191, 36, 1); color: #ffffff; }
+    }
+    .active-turn-name {
+      animation: textGlow 1.25s infinite ease-in-out;
+    }
+
+    /* 강력한 레이스(RAISE) 알림 팝업 및 화면 흔들림 */
+    @keyframes raisePop {
+      0% { transform: scale(0.3) rotate(-4deg); opacity: 0; }
+      18% { transform: scale(1.14) rotate(2deg); opacity: 1; }
+      34% { transform: scale(0.96) rotate(-1deg); }
+      48% { transform: scale(1.02) rotate(0deg); }
+      85% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.85); opacity: 0; }
+    }
+    .animate-raise-banner {
+      animation: raisePop 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      15% { transform: translate(-6px, 4px); }
+      30% { transform: translate(6px, -4px); }
+      45% { transform: translate(-5px, -3px); }
+      60% { transform: translate(5px, 3px); }
+      75% { transform: translate(-3px, 2px); }
+    }
+    .shake-effect {
+      animation: screenShake 0.45s ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Firebase Realtime Database 미활성화 안내 배너 -->
+  <div id="db-error-banner" class="hidden bg-rose-950 border-b border-rose-500 px-4 py-2.5 text-center text-xs font-bold text-rose-100 z-50">
+    ⚠️ Firebase 콘솔에서 <strong>Realtime Database</strong>를 아직 만들지 않았거나 권한이 차단되었습니다. (빌드 &gt; Realtime Database &gt; 데이터베이스 만들기 &gt; 테스트 모드)
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast-container" class="fixed top-3 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-1.5 w-full max-w-xs px-4 pointer-events-none"></div>
+
+  <!-- 강력한 RAISE 알림 오버레이 -->
+  <div id="raise-overlay" class="fixed inset-0 z-50 hidden items-center justify-center pointer-events-none px-4">
+    <div id="raise-banner-box" class="bg-gradient-to-br from-rose-600 via-red-600 to-amber-600 border-4 border-amber-300 rounded-3xl px-7 py-6 text-center shadow-[0_0_65px_rgba(244,63,94,0.95)] max-w-sm w-full">
+      <div class="inline-block bg-black/45 text-amber-300 text-xs font-black tracking-widest px-3 py-1 rounded-full mb-2">
+        🔥 판돈 상승! 레이스 발생
+      </div>
+      <div id="raise-player-name" class="text-2xl font-black text-white drop-shadow">플레이어</div>
+      <div class="text-4xl font-black text-amber-200 tracking-tight my-1 drop-shadow">RAISE!</div>
+      <div id="raise-amount-text" class="text-base font-extrabold text-white bg-black/35 rounded-xl py-1.5 px-3 mt-2">
+        총 0 칩으로 올림
+      </div>
+    </div>
+  </div>
+
+  <!-- 범용 확인/입력 모달 -->
+  <div id="custom-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <h3 id="modal-title" class="text-lg font-black text-white mb-1">알림</h3>
+      <p id="modal-desc" class="text-xs text-slate-300 mb-3"></p>
+      <div id="modal-quick-chips" class="hidden grid grid-cols-3 gap-1.5 mb-2.5">
+        <button type="button" data-preset="10000" class="preset-chip-btn py-2 rounded-lg bg-slate-800 text-xs font-bold text-amber-300">+10,000</button>
+        <button type="button" data-preset="50000" class="preset-chip-btn py-2 rounded-lg bg-slate-800 text-xs font-bold text-amber-300">+50,000</button>
+        <button type="button" data-preset="100000" class="preset-chip-btn py-2 rounded-lg bg-slate-800 text-xs font-bold text-amber-300">+100,000</button>
+      </div>
+      <div id="modal-input-wrap" class="hidden mb-4">
+        <input id="modal-input" type="number" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xl font-black text-amber-400 focus:outline-none focus:border-amber-500" />
+      </div>
+      <div class="flex gap-2">
+        <button id="modal-cancel-btn" class="flex-1 py-3 rounded-xl bg-slate-800 text-slate-300 text-sm font-bold">취소</button>
+        <button id="modal-confirm-btn" class="flex-1 py-3 rounded-xl gold-btn text-slate-950 text-sm font-black">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 방장 전용: 좌석 클릭 시 개별 플레이어 관리 메뉴 -->
+  <div id="player-action-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xs w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 id="pam-name" class="text-lg font-black text-white">플레이어</h3>
+          <p id="pam-info" class="text-xs text-slate-400">보유 0 칩</p>
+        </div>
+        <button id="pam-close" class="text-slate-400 hover:text-white p-1.5"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+      <div class="space-y-2">
+        <button id="pam-give-chips" class="w-full py-3 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-sm">
+          <i class="fa-solid fa-coins mr-1.5"></i> 칩 지급 / 차감
+        </button>
+        <button id="pam-toggle-fold" class="w-full py-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 font-bold text-sm">
+          <i class="fa-solid fa-ban mr-1.5"></i> 다이(폴드) / 생존 전환
+        </button>
+        <button id="pam-set-turn" class="w-full py-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-sm">
+          <i class="fa-solid fa-hand-pointer mr-1.5"></i> 이 사람에게 턴 넘기기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 우승자 정산 모달 (방장 전용) -->
+  <div id="settle-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
+    <div class="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-lg font-black text-amber-400"><i class="fa-solid fa-trophy mr-1.5"></i>게임 종료 / 팟 정산</h3>
+        <button id="close-settle-modal" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3">
+        중앙 팟 <strong id="settle-pot-display" class="text-amber-400">0</strong> 칩을 선택한 승자에게 자동 분배합니다.
+      </p>
+      <div id="winner-list" class="space-y-2 max-h-60 overflow-y-auto mb-4"></div>
+      <div class="text-center text-xs text-emerald-400 font-bold bg-slate-950 py-2.5 rounded-xl mb-4">
+        1인당 지급액: <span id="per-winner-preview">0</span>
+      </div>
+      <div class="flex gap-2">
+        <button id="cancel-settle-btn" class="flex-1 py-3 rounded-xl bg-slate-800 text-slate-300 font-bold text-sm">취소</button>
+        <button id="confirm-settle-btn" class="flex-1 py-3 rounded-xl gold-btn text-slate-950 font-black text-sm">정산 완료</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. 입장 화면 -->
+  <main id="lobby-view" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900/95 border border-slate-800 rounded-3xl p-6 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl casino-table-felt mb-3 shadow-lg">
+          <i class="fa-solid fa-crown text-3xl text-amber-400"></i>
+        </div>
+        <h1 class="text-2xl font-black text-white tracking-tight">협성카지노</h1>
+        <p class="text-xs text-slate-400 mt-1">방 코드와 닉네임으로 실시간 입장 (보유 칩 자동 저장)</p>
+      </div>
+
+      <form id="join-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-400 mb-1.5">방 코드</label>
+          <div class="relative">
+            <input id="input-room-code" type="text" required maxlength="16" placeholder="예: 7777"
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl pl-4 pr-20 py-3.5 text-white font-black text-base focus:outline-none focus:border-amber-500" />
+            <button type="button" id="btn-random-code"
+              class="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-bold text-amber-400 hover:bg-slate-700">
+              랜덤 생성
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-400 mb-1.5">닉네임</label>
+          <input id="input-nickname" type="text" required maxlength="10" placeholder="내 이름 입력"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3.5 text-white font-black text-base focus:outline-none focus:border-amber-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-400 mb-1.5">역할 선택</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="player" checked class="peer sr-only" />
+              <div class="rounded-2xl border-2 border-slate-800 bg-slate-950 py-3.5 text-center peer-checked:border-emerald-500 peer-checked:bg-emerald-950/40 transition">
+                <div class="text-sm font-black text-white">일반 참가자</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">칩 배팅 플레이어</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="dealer" class="peer sr-only" />
+              <div class="rounded-2xl border-2 border-slate-800 bg-slate-950 py-3.5 text-center peer-checked:border-amber-500 peer-checked:bg-amber-950/35 transition">
+                <div class="text-sm font-black text-amber-400">방장 (딜러)</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">칩 지급 · 진행 · 정산</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <button id="btn-enter-room" type="submit"
+          class="w-full py-4 rounded-2xl gold-btn text-slate-950 font-black text-base shadow-lg mt-2">
+          카지노 입장하기
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- 2. 게임 화면 -->
+  <div id="game-view" class="hidden flex-1 flex flex-col max-w-lg w-full mx-auto px-3 py-2.5 gap-2.5">
+
+    <!-- 상단 바 -->
+    <header class="flex items-center justify-between px-1">
+      <div class="flex items-center gap-2">
+        <span class="font-black text-base text-amber-400 tracking-tight">협성카지노</span>
+        <button id="btn-copy-code" class="bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 flex items-center gap-1">
+          <span>방 #<span id="display-room-code">---</span></span>
+          <i class="fa-regular fa-copy text-[10px] text-slate-400"></i>
+        </button>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="display-my-name" class="text-xs font-extrabold text-white bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800">---</span>
+        <button id="btn-leave-room" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs font-bold text-slate-400 hover:text-white">
+          나가기
+        </button>
+      </div>
+    </header>
+
+    <!-- 직전 플레이어 배팅 현황 안내 배너 -->
+    <section class="bg-slate-900/95 border border-slate-700/80 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="shrink-0 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+          직전 행동
+        </span>
+        <p id="last-action-text" class="text-xs sm:text-sm font-extrabold text-white truncate">
+          방장이 칩을 지급하면 게임이 시작됩니다
+        </p>
+      </div>
+      <div id="turn-indicator-badge" class="shrink-0 text-[11px] font-black px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">
+        대기 중
+      </div>
+    </section>
+
+    <!-- 원형 카지노 테이블 & 실시간 좌석 배치 -->
+    <section class="relative w-full aspect-[1/1.05] max-h-[385px] mx-auto my-0.5 flex items-center justify-center">
+      <div class="casino-table-rim w-[74%] h-[74%] rounded-full p-2.5 flex items-center justify-center relative">
+        <div class="casino-table-felt w-full h-full rounded-full flex flex-col items-center justify-center text-center px-3 relative">
+          <div class="text-[10px] font-extrabold tracking-widest text-emerald-300/75 uppercase">총 배팅 팟 (POT)</div>
+          <div id="display-pot-amount" class="text-3xl sm:text-4xl font-black text-amber-400 tracking-tight my-0.5 drop-shadow">
+            0
+          </div>
+          <div class="text-[11px] font-bold text-emerald-200/85 bg-black/35 px-2.5 py-0.5 rounded-full mt-0.5">
+            현재 최고 배팅: <span id="table-highest-bet" class="text-white font-black">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 원형 좌석 레이어 -->
+      <div id="circular-seats-layer" class="absolute inset-0 pointer-events-none"></div>
+    </section>
+
+    <!-- 내 보유 칩 & 이번 라운드 내 배팅 요약 바 -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5 grid grid-cols-2 items-center">
+      <div>
+        <div class="text-[11px] font-bold text-slate-400">내 남은 보유 칩</div>
+        <div id="panel-my-chips" class="text-xl font-black text-amber-400">0</div>
+      </div>
+      <div class="text-right border-l border-slate-800 pl-3">
+        <div class="text-[11px] font-bold text-slate-400">이번 판 내가 낸 칩</div>
+        <div id="panel-my-round-bet" class="text-xl font-black text-emerald-400">0</div>
+      </div>
+    </section>
+
+    <!-- 방장(딜러) 전용 컨트롤 패널 -->
+    <section id="dealer-panel" class="hidden bg-amber-950/25 border border-amber-500/35 rounded-2xl p-3 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-black text-amber-400"><i class="fa-solid fa-crown mr-1"></i>방장(딜러) 관리</span>
+        <span class="text-[10px] text-slate-400">좌석을 누르면 개별 칩 지급/다이</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="btn-dealer-give-all" type="button" class="py-2.5 px-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-xs font-black text-amber-300">
+          전원 칩 지급
+        </button>
+        <button id="btn-dealer-next-turn" type="button" class="py-2.5 px-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white">
+          다음 턴
+        </button>
+        <button id="btn-dealer-settle" type="button" class="py-2.5 px-2 rounded-xl gold-btn text-xs font-black text-slate-950 shadow">
+          게임 종료 / 정산
+        </button>
+      </div>
+    </section>
+
+    <!-- 포커 초보자용 명확한 배팅 컨트롤 (체크 / 콜 / 레이스 / 다이 완전 분리) -->
+    <section id="betting-panel" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+      <!-- 1행: 다이(폴드) / 체크(패스) / 콜(맞추기) 3분할 고정 배치 -->
+      <div class="grid grid-cols-3 gap-2">
+        <button id="btn-action-fold" type="button"
+          class="py-2.5 px-2 rounded-xl bg-rose-950/90 hover:bg-rose-900 border border-rose-500/40 text-center transition active:scale-[0.98] disabled:opacity-35">
+          <div class="text-xs sm:text-sm font-black text-rose-300">다이 (폴드)</div>
+          <div class="text-[10px] text-rose-200/75 mt-0.5">이번 판 포기</div>
+        </button>
+
+        <button id="btn-action-check" type="button"
+          class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-center transition active:scale-[0.98] disabled:opacity-35">
+          <div class="text-xs sm:text-sm font-black text-white">체크 (패스)</div>
+          <div id="check-btn-sub" class="text-[10px] text-slate-300 mt-0.5">0 칩 패스</div>
+        </button>
+
+        <button id="btn-action-call" type="button"
+          class="py-2.5 px-2 rounded-xl bg-sky-950/95 hover:bg-sky-900 border border-sky-400/60 text-center transition active:scale-[0.98] disabled:opacity-35">
+          <div id="call-btn-title" class="text-xs sm:text-sm font-black text-sky-300">콜 (맞추기)</div>
+          <div id="call-btn-sub" class="text-[10px] text-sky-200/85 mt-0.5">맞출 금액 없음</div>
+        </button>
+      </div>
+
+      <!-- 2행: 레이스 (판돈 더 올리기) -->
+      <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-black text-amber-400">레이스 (판돈 더 올리기)</span>
+          <span class="text-slate-400">콜(<span id="hint-call-val">0</span>) + 추가 배팅</span>
+        </div>
+
+        <div class="flex gap-2">
+          <div class="relative flex-1">
+            <input id="raise-extra-input" type="number" min="0" step="500" value="0"
+              class="w-full bg-slate-900 border border-slate-700 rounded-xl pl-3 pr-12 py-2 text-lg font-black text-amber-400 focus:outline-none focus:border-amber-500" />
+            <button id="btn-clear-raise" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 px-1.5 py-0.5">
+              지우기
+            </button>
+          </div>
+          <button id="btn-action-raise" type="button"
+            class="px-4 py-2 rounded-xl gold-btn text-slate-950 font-black text-sm shadow active:scale-[0.98] whitespace-nowrap disabled:opacity-40">
+            레이스!
+          </button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5">
+          <button type="button" data-add="500" class="quick-raise-btn py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white">+500</button>
+          <button type="button" data-add="1000" class="quick-raise-btn py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white">+1,000</button>
+          <button type="button" data-add="5000" class="quick-raise-btn py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white">+5,000</button>
+          <button type="button" id="btn-action-allin" class="py-2 rounded-lg bg-amber-950 border border-amber-500/40 text-xs font-black text-amber-300 disabled:opacity-40">올인</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 사용자님의 Firebase 설정값 적용 완료
+    // =========================================================================
+    const firebaseConfig = {
+  apiKey: "AIzaSyAKJIdvk2Hi0BQOcPOiBDfzxUyUtxT0B8s",
+  authDomain: "hs-casino.firebaseapp.com",
+  projectId: "hs-casino",
+  storageBucket: "hs-casino.firebasestorage.app",
+  messagingSenderId: "170115494633",
+  appId: "1:170115494633:web:d0b5653bdfa989d3057678",
+  measurementId: "G-L4YFDVXJMN"
+};
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // 상태 변수
+    let currentRoomCode = '';
+    let myNickname = '';
+    let myRole = 'player';
+    let roomRef = null;
+    let latestRoomData = null;
+    let lastShownRaiseId = null;
+
+    const lobbyView = document.getElementById('lobby-view');
+    const gameView = document.getElementById('game-view');
+
+    function formatNum(n) {
+      return Number(n || 0).toLocaleString('ko-KR');
+    }
+
+    // Firebase 키 금지 문자(., #, $, [, ]) 방지용 안전한 키 변환
+    function safeKey(str) {
+      return encodeURIComponent(str.trim()).replace(/\./g, '%2E');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-800 border-slate-700 text-white',
+        success: 'bg-emerald-950 border-emerald-500 text-emerald-200',
+        warning: 'bg-amber-950 border-amber-500 text-amber-200',
+        error: 'bg-rose-950 border-rose-500 text-rose-200'
+      };
+      toast.className = `border px-4 py-2 rounded-xl shadow-xl text-xs font-bold text-center transition-all duration-200 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 200);
+      }, 2200);
+    }
+
+    function handleDbError(err) {
+      console.error('Firebase DB 오류:', err);
+      document.getElementById('db-error-banner').classList.remove('hidden');
+      showToast('DB 연결 오류: 콘솔에서 Realtime Database를 켜주세요.', 'error');
+    }
+
+    // 강력한 RAISE 이펙트
+    function triggerRaiseEffect(raiseEvent) {
+      if (!raiseEvent || !raiseEvent.id || raiseEvent.id === lastShownRaiseId) return;
+      lastShownRaiseId = raiseEvent.id;
+
+      // 10초 이내 발생한 레이스만 애니메이션 출력
+      if (Date.now() - (raiseEvent.at || 0) > 10000) return;
+
+      const overlay = document.getElementById('raise-overlay');
+      const bannerBox = document.getElementById('raise-banner-box');
+      document.getElementById('raise-player-name').textContent = `${raiseEvent.nickname} 님`;
+      document.getElementById('raise-amount-text').textContent = `이번 판 총 ${formatNum(raiseEvent.newTotalBet)} 칩으로 레이스!`;
+
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+
+      bannerBox.classList.remove('animate-raise-banner');
+      void bannerBox.offsetWidth;
+      bannerBox.classList.add('animate-raise-banner');
+
+      document.body.classList.remove('shake-effect');
+      void document.body.offsetWidth;
+      document.body.classList.add('shake-effect');
+
+      if (navigator.vibrate) {
+        navigator.vibrate([120, 60, 180]);
+      }
+
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+        overlay.classList.remove('flex');
+      }, 2500);
+    }
+
+    function openModal({ title, desc, showInput = false, showPresets = false, defaultValue = '', confirmText = '확인' }) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('custom-modal');
+        const titleEl = document.getElementById('modal-title');
+        const descEl = document.getElementById('modal-desc');
+        const inputWrap = document.getElementById('modal-input-wrap');
+        const presetsWrap = document.getElementById('modal-quick-chips');
+        const inputEl = document.getElementById('modal-input');
+        const cancelBtn = document.getElementById('modal-cancel-btn');
+        const confirmBtn = document.getElementById('modal-confirm-btn');
+
+        titleEl.textContent = title;
+        descEl.textContent = desc;
+        confirmBtn.textContent = confirmText;
+
+        inputWrap.classList.toggle('hidden', !showInput);
+        presetsWrap.classList.toggle('hidden', !showPresets);
+        if (showInput) inputEl.value = defaultValue;
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        if (showInput) setTimeout(() => inputEl.focus(), 50);
+
+        presetsWrap.querySelectorAll('.preset-chip-btn').forEach((btn) => {
+          btn.onclick = () => {
+            inputEl.value = (Number(inputEl.value) || 0) + Number(btn.dataset.preset);
+          };
+        });
+
+        const cleanup = () => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          cancelBtn.onclick = null;
+          confirmBtn.onclick = null;
+        };
+
+        cancelBtn.onclick = () => { cleanup(); resolve(null); };
+        confirmBtn.onclick = () => {
+          const val = showInput ? Number(inputEl.value) : true;
+          cleanup();
+          resolve(val);
+        };
+      });
+    }
+
+    // 다음 활성 플레이어(다이하지 않은 사람) 닉네임 찾기
+    function getNextTurnNickname(playersMap, currentTurnNick) {
+      const list = Object.values(playersMap || {}).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+      if (list.length === 0) return null;
+      const activeList = list.filter((p) => p.status !== 'folded');
+      if (activeList.length === 0) return null;
+
+      const curIdx = list.findIndex((p) => p.nickname === currentTurnNick);
+      for (let i = 1; i <= list.length; i++) {
+        const candidate = list[(curIdx + i) % list.length];
+        if (candidate && candidate.status !== 'folded') {
+          return candidate.nickname;
+        }
+      }
+      return activeList[0].nickname;
+    }
+
+    // 방 입장 (기존 보유 칩이 있으면 그대로 불러오고, 처음이면 0칩 시작)
+    async function enterRoom(rawCode, rawNick, role) {
+      const cleanCode = rawCode.trim().toUpperCase();
+      const cleanNick = rawNick.trim();
+      const btn = document.getElementById('btn-enter-room');
+      btn.disabled = true;
+      btn.textContent = '입장 중...';
+
+      const ref = db.ref(`rooms/${safeKey(cleanCode)}`);
+      const pKey = safeKey(cleanNick);
+
+      try {
+        await ref.transaction((currentData) => {
+          if (!currentData) {
+            return {
+              roomCode: cleanCode,
+              pot: 0,
+              currentTurn: cleanNick,
+              lastAction: `${cleanNick}님이 방을 만들었습니다. 방장이 칩을 지급해주세요!`,
+              raiseEvent: null,
+              players: {
+                [pKey]: {
+                  nickname: cleanNick,
+                  role,
+                  chips: 0,
+                  roundBet: 0,
+                  status: 'active',
+                  joinedAt: Date.now()
+                }
+              },
+              updatedAt: Date.now()
+            };
+          }
+
+          const players = { ...(currentData.players || {}) };
+          if (players[pKey]) {
+            // 쉬었다가 다시 들어와도 저장된 chips 유지
+            players[pKey] = { ...players[pKey], role };
+          } else {
+            players[pKey] = {
+              nickname: cleanNick,
+              role,
+              chips: 0,
+              roundBet: 0,
+              status: 'active',
+              joinedAt: Date.now()
+            };
+          }
+
+          return {
+            ...currentData,
+            players,
+            currentTurn: currentData.currentTurn || cleanNick,
+            lastAction: `${cleanNick}님 입장 (보유 ${formatNum(players[pKey].chips)} 칩)`,
+            updatedAt: Date.now()
+          };
+        });
+
+        currentRoomCode = cleanCode;
+        myNickname = cleanNick;
+        myRole = role;
+
+        if (roomRef) roomRef.off();
+        roomRef = ref;
+        roomRef.on('value', (snap) => {
+          const val = snap.val();
+          if (!val) return;
+          latestRoomData = val;
+          renderGameUI(val);
+        }, handleDbError);
+
+        lobbyView.classList.add('hidden');
+        gameView.classList.remove('hidden');
+      } catch (err) {
+        handleDbError(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '카지노 입장하기';
+      }
+    }
+
+    function leaveRoom() {
+      if (roomRef) {
+        roomRef.off();
+        roomRef = null;
+      }
+      latestRoomData = null;
+      gameView.classList.add('hidden');
+      lobbyView.classList.remove('hidden');
+    }
+
+    // 원형 카지노 테이블 좌석 렌더링 (나는 항상 6시 방향 하단 고정)
+    function renderCircularSeats(playerList, currentTurnNick) {
+      const layer = document.getElementById('circular-seats-layer');
+      layer.innerHTML = '';
+      const total = playerList.length;
+      if (total === 0) return;
+
+      const myIdx = playerList.findIndex((p) => p.nickname === myNickname);
+      const ordered = [];
+      for (let i = 0; i < total; i++) {
+        ordered.push(playerList[(myIdx >= 0 ? myIdx + i : i) % total]);
+      }
+
+      const rx = 39;
+      const ry = 39;
+
+      ordered.forEach((p, idx) => {
+        const angleDeg = 90 + (360 / total) * idx;
+        const rad = (angleDeg * Math.PI) / 180;
+        const leftPct = 50 + rx * Math.cos(rad);
+        const topPct = 50 + ry * Math.sin(rad);
+
+        const isMe = p.nickname === myNickname;
+        const isFolded = p.status === 'folded';
+        const isTurn = !isFolded && currentTurnNick === p.nickname;
+
+        const seat = document.createElement('button');
+        seat.type = 'button';
+        seat.style.left = `${leftPct}%`;
+        seat.style.top = `${topPct}%`;
+        seat.style.transform = 'translate(-50%, -50%)';
+
+        seat.className = `pointer-events-auto absolute w-[94px] sm:w-[106px] rounded-2xl px-2 py-1.5 border text-center transition-all shadow-lg ${
+          isFolded
+            ? 'bg-slate-950/85 border-slate-800 opacity-50 grayscale'
+            : isTurn
+            ? 'active-turn-seat border-amber-400'
+            : isMe
+            ? 'bg-slate-900/95 border-emerald-500/70'
+            : 'bg-slate-900/95 border-slate-700'
+        }`;
+
+        const turnTag = isTurn
+          ? `<div class="text-[9px] font-black text-slate-950 bg-amber-400 rounded-full px-1.5 py-0.2 mb-0.5 leading-tight">${isMe ? '내 차례!' : '배팅 차례'}</div>`
+          : isFolded
+          ? `<div class="text-[9px] font-black text-rose-400 mb-0.5 leading-tight">다이 (폴드)</div>`
+          : '';
+
+        seat.innerHTML = `
+          ${turnTag}
+          <div class="flex items-center justify-center gap-1">
+            <span class="text-xs font-black truncate ${isTurn ? 'active-turn-name' : 'text-white'}">${p.nickname}</span>
+            ${p.role === 'dealer' ? '<i class="fa-solid fa-crown text-[9px] text-amber-400 shrink-0"></i>' : ''}
+          </div>
+          <div class="text-[11px] font-extrabold text-amber-400 leading-tight mt-0.5">
+            ${formatNum(p.chips)}
+          </div>
+          <div class="mt-1 text-[10px] font-black rounded-md py-0.5 px-1 ${
+            (p.roundBet || 0) > 0
+              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+              : 'bg-slate-950/70 text-slate-500'
+          }">
+            배팅 ${formatNum(p.roundBet || 0)}
+          </div>
+        `;
+
+        if (myRole === 'dealer') {
+          seat.onclick = () => openPlayerActionModal(p);
+        }
+
+        layer.appendChild(seat);
+      });
+    }
+
+    function renderGameUI(data) {
+      const playersMap = data.players || {};
+      const playerList = Object.values(playersMap).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+      const me = playersMap[safeKey(myNickname)];
+
+      if (data.raiseEvent) {
+        triggerRaiseEffect(data.raiseEvent);
+      }
+
+      document.getElementById('display-room-code').textContent = data.roomCode || currentRoomCode;
+      document.getElementById('display-my-name').textContent = `${myNickname}${myRole === 'dealer' ? ' · 방장' : ''}`;
+      document.getElementById('display-pot-amount').textContent = formatNum(data.pot || 0);
+      document.getElementById('last-action-text').textContent = data.lastAction || '대기 중';
+
+      const myChips = me ? (me.chips || 0) : 0;
+      const myRoundBet = me ? (me.roundBet || 0) : 0;
+      const isFolded = me && me.status === 'folded';
+      const highestBet = playerList.reduce((max, p) => Math.max(max, p.roundBet || 0), 0);
+      const callNeeded = Math.max(0, highestBet - myRoundBet);
+
+      document.getElementById('table-highest-bet').textContent = formatNum(highestBet);
+      document.getElementById('panel-my-chips').textContent = formatNum(myChips);
+      document.getElementById('panel-my-round-bet').textContent = formatNum(myRoundBet);
+      document.getElementById('hint-call-val').textContent = formatNum(callNeeded);
+
+      // 현재 턴 배지
+      const turnBadge = document.getElementById('turn-indicator-badge');
+      if (data.currentTurn === myNickname && !isFolded) {
+        turnBadge.textContent = '✨ 내 차례!';
+        turnBadge.className = 'shrink-0 text-[11px] font-black px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 animate-pulse';
+      } else if (data.currentTurn) {
+        turnBadge.textContent = `${data.currentTurn} 턴`;
+        turnBadge.className = 'shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300';
+      } else {
+        turnBadge.textContent = '대기 중';
+        turnBadge.className = 'shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400';
+      }
+
+      document.getElementById('dealer-panel').classList.toggle('hidden', myRole !== 'dealer');
+
+      // 체크 버튼과 콜 버튼 상태 분리 제어
+      const checkBtn = document.getElementById('btn-action-check');
+      const checkSub = document.getElementById('check-btn-sub');
+      const callBtn = document.getElementById('btn-action-call');
+      const callTitle = document.getElementById('call-btn-title');
+      const callSub = document.getElementById('call-btn-sub');
+
+      if (isFolded) {
+        checkBtn.disabled = true;
+        callBtn.disabled = true;
+        callTitle.textContent = '콜 (맞추기)';
+        callSub.textContent = '다이 상태';
+      } else if (callNeeded === 0) {
+        // 앞사람과 금액이 같으므로 체크만 가능, 콜 버튼은 비활성화
+        checkBtn.disabled = false;
+        checkSub.textContent = '0 칩 패스';
+        callBtn.disabled = true;
+        callTitle.textContent = '콜 (맞추기)';
+        callSub.textContent = '맞출 금액 없음';
+      } else {
+        // 앞사람이 더 많이 걸었으므로 체크 불가, 콜 버튼 활성화!
+        checkBtn.disabled = true;
+        checkSub.textContent = '콜 필요';
+        callBtn.disabled = myChips <= 0;
+        if (myChips <= callNeeded) {
+          callTitle.textContent = `올인 콜`;
+          callSub.textContent = `+${formatNum(myChips)} 칩`;
+        } else {
+          callTitle.textContent = `콜 (+${formatNum(callNeeded)})`;
+          callSub.textContent = `총 ${formatNum(highestBet)} 맞춤`;
+        }
+      }
+
+      const disableRaise = isFolded || myChips <= 0;
+      document.getElementById('btn-action-fold').disabled = isFolded;
+      document.getElementById('btn-action-raise').disabled = disableRaise;
+      document.getElementById('btn-action-allin').disabled = disableRaise;
+      document.getElementById('raise-extra-input').disabled = disableRaise;
+      document.querySelectorAll('.quick-raise-btn').forEach((b) => (b.disabled = disableRaise));
+
+      renderCircularSeats(playerList, data.currentTurn);
+    }
+
+    // 배팅 실행 (check / call / raise / allin)
+    async function submitBetAction(mode) {
+      if (!roomRef || !latestRoomData) return;
+      const pKey = safeKey(myNickname);
+
+      try {
+        await roomRef.transaction((data) => {
+          if (!data) return data;
+          const players = { ...(data.players || {}) };
+          const me = players[pKey];
+          if (!me || me.status === 'folded') return;
+
+          const playerList = Object.values(players);
+          const highestBet = playerList.reduce((max, p) => Math.max(max, p.roundBet || 0), 0);
+          const callNeeded = Math.max(0, highestBet - (me.roundBet || 0));
+
+          let payAmount = 0;
+          let actionText = '';
+          let raiseEvent = data.raiseEvent || null;
+
+          if (mode === 'check') {
+            if (callNeeded > 0) return;
+            payAmount = 0;
+            actionText = `[${myNickname}] 님이 체크(패스) 했습니다.`;
+          } else if (mode === 'call') {
+            if (callNeeded <= 0) return;
+            payAmount = Math.min(me.chips || 0, callNeeded);
+            actionText = `[${myNickname}] 님이 ${formatNum(payAmount)} 콜 했습니다! (총 ${formatNum((me.roundBet || 0) + payAmount)})`;
+          } else if (mode === 'raise') {
+            const extra = Math.floor(Number(document.getElementById('raise-extra-input').value) || 0);
+            if (extra <= 0) return;
+            payAmount = callNeeded + extra;
+            if (payAmount > (me.chips || 0)) return;
+
+            const newTotalBet = (me.roundBet || 0) + payAmount;
+            actionText = `🔥 [${myNickname}] 님이 ${formatNum(newTotalBet)}으로 레이스! (+${formatNum(extra)})`;
+            raiseEvent = {
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              nickname: myNickname,
+              extraAmount: extra,
+              newTotalBet,
+              at: Date.now()
+            };
+          } else if (mode === 'allin') {
+            if ((me.chips || 0) <= 0) return;
+            payAmount = me.chips;
+            const newTotalBet = (me.roundBet || 0) + payAmount;
+            if (newTotalBet > highestBet) {
+              const extra = newTotalBet - highestBet;
+              actionText = `🔥 [${myNickname}] 님이 전 재산 ${formatNum(newTotalBet)} 올인 레이스!`;
+              raiseEvent = {
+                id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                nickname: myNickname,
+                extraAmount: extra,
+                newTotalBet,
+                at: Date.now()
+              };
+            } else {
+              actionText = `[${myNickname}] 님이 ${formatNum(payAmount)} 올인 콜 했습니다!`;
+            }
+          }
+
+          players[pKey] = {
+            ...me,
+            chips: (me.chips || 0) - payAmount,
+            roundBet: (me.roundBet || 0) + payAmount
+          };
+
+          const nextTurn = getNextTurnNickname(players, myNickname);
+
+          return {
+            ...data,
+            pot: (data.pot || 0) + payAmount,
+            players,
+            currentTurn: nextTurn,
+            lastAction: actionText,
+            raiseEvent,
+            updatedAt: Date.now()
+          };
+        });
+
+        if (mode === 'raise') {
+          document.getElementById('raise-extra-input').value = 0;
+        }
+      } catch (err) {
+        handleDbError(err);
+      }
+    }
+
+    // 본인 다이(폴드)
+    async function foldSelf() {
+      const ok = await openModal({
+        title: '이번 판 다이(폴드)',
+        desc: '정말 이번 판을 포기하시겠습니까? 이미 낸 칩은 돌려받을 수 없습니다.',
+        confirmText: '다이 하기'
+      });
+      if (!ok || !roomRef) return;
+
+      const pKey = safeKey(myNickname);
+      await roomRef.transaction((data) => {
+        if (!data || !data.players || !data.players[pKey]) return data;
+        const players = { ...data.players };
+        players[pKey] = { ...players[pKey], status: 'folded' };
+        const nextTurn = data.currentTurn === myNickname ? getNextTurnNickname(players, myNickname) : data.currentTurn;
+
+        return {
+          ...data,
+          players,
+          currentTurn: nextTurn,
+          lastAction: `[${myNickname}] 님이 다이(폴드) 했습니다.`,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    // 방장 전용: 좌석 클릭 시 관리 모달
+    function openPlayerActionModal(targetPlayer) {
+      const modal = document.getElementById('player-action-modal');
+      document.getElementById('pam-name').textContent = targetPlayer.nickname;
+      document.getElementById('pam-info').textContent = `보유 ${formatNum(targetPlayer.chips)} 칩 · 상태: ${targetPlayer.status === 'folded' ? '다이' : '생존'}`;
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const close = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+
+      document.getElementById('pam-close').onclick = close;
+      document.getElementById('pam-give-chips').onclick = () => {
+        close();
+        adjustSinglePlayerChips(targetPlayer.nickname);
+      };
+      document.getElementById('pam-toggle-fold').onclick = () => {
+        close();
+        togglePlayerFoldByDealer(targetPlayer.nickname);
+      };
+      document.getElementById('pam-set-turn').onclick = () => {
+        close();
+        setTurnByDealer(targetPlayer.nickname);
+      };
+    }
+
+    async function adjustSinglePlayerChips(targetNickname) {
+      const tKey = safeKey(targetNickname);
+      const target = latestRoomData?.players?.[tKey];
+      if (!target || !roomRef) return;
+
+      const delta = await openModal({
+        title: `${targetNickname} 칩 지급 / 차감`,
+        desc: `현재 보유: ${formatNum(target.chips)} 칩 (차감은 마이너스 입력)`,
+        showInput: true,
+        showPresets: true,
+        defaultValue: '10000',
+        confirmText: '적용'
+      });
+      if (delta === null || isNaN(delta) || delta === 0) return;
+
+      await roomRef.transaction((data) => {
+        if (!data || !data.players || !data.players[tKey]) return data;
+        const players = { ...data.players };
+        const addVal = Math.floor(delta);
+        players[tKey] = {
+          ...players[tKey],
+          chips: Math.max(0, (players[tKey].chips || 0) + addVal)
+        };
+        return {
+          ...data,
+          players,
+          lastAction: `방장이 [${targetNickname}] 님에게 ${addVal > 0 ? '+' : ''}${formatNum(addVal)} 칩 지급`,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    async function giveChipsToAll() {
+      if (!roomRef) return;
+      const amount = await openModal({
+        title: '전원 칩 일괄 지급',
+        desc: '방에 입장한 모든 사람에게 동일하게 지급할 칩 금액',
+        showInput: true,
+        showPresets: true,
+        defaultValue: '10000',
+        confirmText: '전원 지급'
+      });
+      if (amount === null || isNaN(amount) || amount <= 0) return;
+
+      await roomRef.transaction((data) => {
+        if (!data || !data.players) return data;
+        const players = { ...data.players };
+        const addVal = Math.floor(amount);
+        Object.keys(players).forEach((k) => {
+          players[k] = { ...players[k], chips: (players[k].chips || 0) + addVal };
+        });
+        return {
+          ...data,
+          players,
+          lastAction: `💰 방장이 전원에게 ${formatNum(addVal)} 칩씩 지급했습니다!`,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    async function togglePlayerFoldByDealer(targetNickname) {
+      if (!roomRef) return;
+      const tKey = safeKey(targetNickname);
+      await roomRef.transaction((data) => {
+        if (!data || !data.players || !data.players[tKey]) return data;
+        const players = { ...data.players };
+        const nextStatus = players[tKey].status === 'folded' ? 'active' : 'folded';
+        players[tKey] = { ...players[tKey], status: nextStatus };
+        const nextTurn = data.currentTurn === targetNickname && nextStatus === 'folded'
+          ? getNextTurnNickname(players, targetNickname)
+          : data.currentTurn;
+        return {
+          ...data,
+          players,
+          currentTurn: nextTurn,
+          lastAction: `방장이 [${targetNickname}] 님을 ${nextStatus === 'folded' ? '다이' : '생존'} 처리했습니다.`,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    async function setTurnByDealer(targetNickname) {
+      if (!roomRef) return;
+      await roomRef.transaction((data) => {
+        if (!data || !data.players) return data;
+        const nextNick = targetNickname || getNextTurnNickname(data.players, data.currentTurn);
+        if (!nextNick) return data;
+        return {
+          ...data,
+          currentTurn: nextNick,
+          lastAction: `👉 이제 [${nextNick}] 님의 배팅 차례입니다.`,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    // 게임 종료 / 우승자 정산 모달
+    function openSettleModal() {
+      if (myRole !== 'dealer' || !latestRoomData) return;
+      const pot = latestRoomData.pot || 0;
+      const players = Object.values(latestRoomData.players || {});
+
+      document.getElementById('settle-pot-display').textContent = formatNum(pot);
+      const winnerList = document.getElementById('winner-list');
+      const previewEl = document.getElementById('per-winner-preview');
+      winnerList.innerHTML = '';
+
+      players.forEach((p) => {
+        const isFolded = p.status === 'folded';
+        const row = document.createElement('label');
+        row.className = `flex items-center justify-between p-3 rounded-xl border cursor-pointer ${
+          isFolded ? 'bg-slate-950/50 border-slate-800/50 opacity-50' : 'bg-slate-950 border-slate-800'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <input type="checkbox" value="${p.nickname}" class="winner-checkbox w-4 h-4 accent-amber-500" />
+            <span class="text-sm font-bold text-white">${p.nickname} ${isFolded ? '(다이)' : ''}</span>
+          </div>
+          <span class="text-xs text-slate-400">보유 ${formatNum(p.chips)}</span>
+        `;
+        winnerList.appendChild(row);
+      });
+
+      const updatePreview = () => {
+        const checked = document.querySelectorAll('.winner-checkbox:checked');
+        if (checked.length === 0 || pot === 0) {
+          previewEl.textContent = '0';
+        } else {
+          previewEl.textContent = `${formatNum(Math.floor(pot / checked.length))} 칩`;
+        }
+      };
+
+      winnerList.querySelectorAll('.winner-checkbox').forEach((cb) => cb.addEventListener('change', updatePreview));
+      updatePreview();
+
+      const modal = document.getElementById('settle-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSettleModal() {
+      const modal = document.getElementById('settle-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function confirmSettlePot() {
+      const checkedBoxes = Array.from(document.querySelectorAll('.winner-checkbox:checked'));
+      if (checkedBoxes.length === 0) {
+        showToast('승자를 1명 이상 선택하세요.', 'warning');
+        return;
+      }
+
+      const winners = checkedBoxes.map((cb) => cb.value);
+      const btn = document.getElementById('confirm-settle-btn');
+      btn.disabled = true;
+
+      try {
+        await roomRef.transaction((data) => {
+          if (!data || !data.players) return data;
+          const pot = data.pot || 0;
+          const players = { ...data.players };
+
+          const share = Math.floor(pot / winners.length);
+          const remainder = pot % winners.length;
+
+          winners.forEach((wName, idx) => {
+            const wKey = safeKey(wName);
+            if (players[wKey]) {
+              players[wKey] = {
+                ...players[wKey],
+                chips: (players[wKey].chips || 0) + share + (idx === 0 ? remainder : 0)
+              };
+            }
+          });
+
+          Object.keys(players).forEach((k) => {
+            players[k] = { ...players[k], roundBet: 0, status: 'active' };
+          });
+
+          const nextFirstTurn = getNextTurnNickname(players, winners[0]);
+
+          return {
+            ...data,
+            pot: 0,
+            players,
+            currentTurn: nextFirstTurn,
+            lastAction: `🏆 [${winners.join(', ')}] 우승! 팟 ${formatNum(pot)} 칩 지급 완료`,
+            updatedAt: Date.now()
+          };
+        });
+
+        closeSettleModal();
+        showToast('정산 완료! 다음 라운드를 시작합니다.', 'success');
+      } catch (err) {
+        handleDbError(err);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // 이벤트 연결
+    document.getElementById('btn-random-code').addEventListener('click', () => {
+      document.getElementById('input-room-code').value = Math.floor(1000 + Math.random() * 9000).toString();
+    });
+
+    document.getElementById('join-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const roomCode = document.getElementById('input-room-code').value.trim();
+      const nickname = document.getElementById('input-nickname').value.trim();
+      const role = document.querySelector('input[name="role"]:checked').value;
+      if (roomCode && nickname) enterRoom(roomCode, nickname, role);
+    });
+
+    document.getElementById('btn-leave-room').addEventListener('click', leaveRoom);
+
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      const temp = document.createElement('input');
+      temp.value = currentRoomCode;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      showToast(`방 코드 [${currentRoomCode}] 복사 완료`);
+    });
+
+    document.querySelectorAll('.quick-raise-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = document.getElementById('raise-extra-input');
+        input.value = (Number(input.value) || 0) + Number(btn.dataset.add);
+      });
+    });
+
+    document.getElementById('btn-clear-raise').addEventListener('click', () => {
+      document.getElementById('raise-extra-input').value = 0;
+    });
+
+    document.getElementById('btn-action-fold').addEventListener('click', foldSelf);
+    document.getElementById('btn-action-check').addEventListener('click', () => submitBetAction('check'));
+    document.getElementById('btn-action-call').addEventListener('click', () => submitBetAction('call'));
+    document.getElementById('btn-action-raise').addEventListener('click', () => submitBetAction('raise'));
+    document.getElementById('btn-action-allin').addEventListener('click', () => submitBetAction('allin'));
+
+    document.getElementById('btn-dealer-give-all').addEventListener('click', giveChipsToAll);
+    document.getElementById('btn-dealer-next-turn').addEventListener('click', () => setTurnByDealer(null));
+    document.getElementById('btn-dealer-settle').addEventListener('click', openSettleModal);
+    document.getElementById('close-settle-modal').addEventListener('click', closeSettleModal);
+    document.getElementById('cancel-settle-btn').addEventListener('click', closeSettleModal);
+    document.getElementById('confirm-settle-btn').addEventListener('click', confirmSettlePot);
+  </script>
+</body>
+</html>
